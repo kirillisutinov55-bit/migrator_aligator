@@ -1,0 +1,3 @@
+ALTER TABLE models ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0 CHECK (review_required IN (0, 1));
+
+ALTER TABLE catalog_labels ADD COLUMN rank INTEGER NOT NULL DEFAULT 0;

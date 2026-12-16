@@ -1,0 +1,4 @@
+CREATE TABLE catalog_label_notes (
+    code TEXT PRIMARY KEY NOT NULL REFERENCES catalog_labels(code) ON DELETE CASCADE ON UPDATE CASCADE,
+    note TEXT NOT NULL
+);

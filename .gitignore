@@ -1,0 +1,8 @@
+*.db
+*.db-*
+version.txt
+/build*/
+CMakeLists.txt.user*
+
+.last-migration
+.last-migration.*
