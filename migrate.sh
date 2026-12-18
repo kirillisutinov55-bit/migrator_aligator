@@ -55,23 +55,40 @@ if command -v cygpath >/dev/null 2>&1; then
     export PATH="$qt_root/6.11.2/mingw_64/bin:$qt_root/Tools/mingw1310_64/bin:$PATH"
 fi
 
-database="$(cd -- "$(dirname -- "$database")" && pwd)/$(basename -- "$database")"
+log=$(mktemp "$state.XXXXXX")
+errors="$log.stderr"
 snapshot=
+cleanup() {
+    rm -f -- "$log" "$errors"
+    if [[ -n $snapshot ]]; then
+        rm -rf -- "$snapshot"
+    fi
+}
+trap cleanup EXIT
+printf 'Database: %s\n' "$database" > "$log"
+report_failure() {
+    echo "$1" | tee -a "$log" >&2
+    mv -f -- "$log" "$state"
+    exit 1
+}
+
+[[ -f $database ]] || report_failure "Database file does not exist: $database"
+directory=$(cd -- "$(dirname -- "$database")" && pwd) || report_failure "Cannot open database directory."
+database="$directory/$(basename -- "$database")"
+printf 'Database: %s\n' "$database" > "$log"
 migrations="$root/migrations"
 if [[ $1 == update && $# == 2 && -e "$root/.git" ]]; then
     echo "Fetching migrations from origin/main..."
-    git -C "$root" fetch --no-tags origin refs/heads/main
-    revision=$(git -C "$root" rev-parse --verify 'FETCH_HEAD^{commit}')
-    snapshot=$(mktemp -d)
-    trap 'rm -rf -- "$snapshot"' EXIT
-    git -C "$root" archive "$revision" migrations | tar -xf - -C "$snapshot"
+    git -C "$root" fetch --no-tags origin refs/heads/main ||
+        report_failure "Cannot fetch origin/main."
+    revision=$(git -C "$root" rev-parse --verify 'FETCH_HEAD^{commit}') ||
+        report_failure "Cannot resolve the fetched commit."
+    snapshot=$(mktemp -d) || report_failure "Cannot create a temporary directory."
+    git -C "$root" archive "$revision" migrations | tar -xf - -C "$snapshot" ||
+        report_failure "Cannot extract migrations from $revision."
     migrations="$snapshot/migrations"
     echo "Migration source: $revision"
 fi
-log=$(mktemp "$state.XXXXXX")
-errors="$log.stderr"
-trap 'rm -f -- "$log" "$errors"; if [[ -n ${snapshot:-} ]]; then rm -rf -- "$snapshot"; fi' EXIT
-printf 'Database: %s\n' "$database" > "$log"
 status=0
 "$binary" "$database" "$migrations" "${options[@]}" 2>"$errors" | tee -a "$log" || status=$?
 if (( status != 0 )); then
