@@ -11,7 +11,7 @@ state="$root/.last-migration"
 usage() {
     cat <<'HELP'
 Usage:
-  bash migrate.sh update DATABASE
+  bash migrate.sh update DATABASE [--local]
   bash migrate.sh to VERSION DATABASE
   bash migrate.sh last
 HELP
@@ -19,7 +19,7 @@ HELP
 
 case ${1:-} in
     update)
-        [[ $# == 2 ]] || { usage >&2; exit 2; }
+        [[ $# == 2 || ( $# == 3 && $3 == --local ) ]] || { usage >&2; exit 2; }
         database=$2
         options=()
         ;;
@@ -56,12 +56,24 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 
 database="$(cd -- "$(dirname -- "$database")" && pwd)/$(basename -- "$database")"
+snapshot=
+migrations="$root/migrations"
+if [[ $1 == update && $# == 2 && -e "$root/.git" ]]; then
+    echo "Fetching migrations from origin/main..."
+    git -C "$root" fetch --no-tags origin refs/heads/main
+    revision=$(git -C "$root" rev-parse --verify 'FETCH_HEAD^{commit}')
+    snapshot=$(mktemp -d)
+    trap 'rm -rf -- "$snapshot"' EXIT
+    git -C "$root" archive "$revision" migrations | tar -xf - -C "$snapshot"
+    migrations="$snapshot/migrations"
+    echo "Migration source: $revision"
+fi
 log=$(mktemp "$state.XXXXXX")
 errors="$log.stderr"
-trap 'rm -f -- "$log" "$errors"' EXIT
+trap 'rm -f -- "$log" "$errors"; if [[ -n ${snapshot:-} ]]; then rm -rf -- "$snapshot"; fi' EXIT
 printf 'Database: %s\n' "$database" > "$log"
 status=0
-"$binary" "$database" "$root/migrations" "${options[@]}" 2>"$errors" | tee -a "$log" || status=$?
+"$binary" "$database" "$migrations" "${options[@]}" 2>"$errors" | tee -a "$log" || status=$?
 if (( status != 0 )); then
     cat -- "$errors" >&2
     cat -- "$errors" >> "$log"

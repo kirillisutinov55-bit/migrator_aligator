@@ -152,10 +152,12 @@ QList<Migration> loadMigrations(const QString &path)
             fail(QStringLiteral("%1: expected ddl.sql and/or dml.sql.").arg(name));
         QList<Script> scripts;
         for (const auto &file : files) {
-            const auto phase = file.completeBaseName().toLatin1();
-            if (!file.isFile() || file.isSymLink()
-                || (file.fileName() != QStringLiteral("ddl.sql") && file.fileName() != QStringLiteral("dml.sql")))
-                fail(QStringLiteral("%1: expected ddl.sql and/or dml.sql.").arg(name));
+            static const QRegularExpression scriptName(
+                QStringLiteral(R"(^(ddl|dml)(?:_[0-9]{2}_[a-z][a-z0-9_]*)?\.sql$)"));
+            const auto match = scriptName.match(file.fileName());
+            if (!file.isFile() || file.isSymLink() || !match.hasMatch())
+                fail(QStringLiteral("%1: invalid SQL file %2.").arg(name, file.fileName()));
+            const auto phase = match.captured(1).toLatin1();
             auto source = readFile(file.filePath());
             if (!QByteArrayView(source).isValidUtf8() || source.contains('\0'))
                 fail(QStringLiteral("Invalid UTF-8 SQL: %1").arg(file.filePath()));
