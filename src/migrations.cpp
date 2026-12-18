@@ -22,7 +22,7 @@ Rows schema(const Database &db)
 {
     auto rows = db.query(R"SQL(
         SELECT type, name, tbl_name, sql FROM sqlite_schema
-        WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name <> '_migration_history'
+        WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT IN ('_migration_history', '_migration_last_run')
         ORDER BY type, name
     )SQL");
     static const QRegularExpression trailing(QStringLiteral("[ \\t]+$"),
@@ -169,11 +169,8 @@ QList<Migration> loadMigrations(const QString &path)
     return result;
 }
 
-static int currentSequence(const Database &db, const QList<Migration> &migrations,
-                           const std::function<void(const QString &)> &onDetected)
+static int currentSequence(const Database &db, const QList<Migration> &migrations)
 {
-    if (db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = '_migration_history'").isEmpty())
-        onDetected(versionAt(migrations, recoverHistory(db, migrations)));
     if (db.query("SELECT name FROM pragma_table_info('_migration_history') WHERE name = 'sequence'").isEmpty())
         fail(QStringLiteral("Unsupported migration history format. Use a fresh copy of the input database."));
     const auto history = db.query("SELECT sequence, version, migration, checksum "
@@ -203,16 +200,35 @@ void migrate(const Database &db, const QList<Migration> &migrations, int target,
         fail(QStringLiteral("Cannot enable SQLite defensive mode."));
     db.execute("PRAGMA foreign_keys = ON;");
 
+    bool started = false;
+    QByteArray runId;
     for (;;) {
         db.execute("BEGIN IMMEDIATE");
         const auto rollback = qScopeGuard([&db] {
             if (!sqlite3_get_autocommit(db.handle()))
                 sqlite3_exec(db.handle(), "ROLLBACK", nullptr, nullptr, nullptr);
         });
-        const int current = currentSequence(db, migrations, onDetected);
+        const bool historyMissing = db.query(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = '_migration_history'").isEmpty();
+        const int current = historyMissing ? recoverHistory(db, migrations) : currentSequence(db, migrations);
         if (target < current)
             fail(QStringLiteral("Cannot migrate backwards from v%1 to v%2.")
                  .arg(versionAt(migrations, current), versionAt(migrations, target)));
+        if (!started) {
+            db.execute("CREATE TABLE IF NOT EXISTS _migration_last_run ("
+                       "id INTEGER PRIMARY KEY CHECK(id = 1), token TEXT NOT NULL, "
+                       "start_version INTEGER NOT NULL, end_version INTEGER NOT NULL)");
+            runId = db.query("SELECT hex(randomblob(16))").first().first();
+            db.query("INSERT OR REPLACE INTO _migration_last_run VALUES (1, ?, ?, ?)",
+                     {runId, QByteArray::number(current), QByteArray::number(current)});
+            db.execute("COMMIT");
+            started = true;
+            if (historyMissing)
+                onDetected(versionAt(migrations, current));
+            if (target == current)
+                return;
+            continue;
+        }
         if (target == current) {
             db.execute("COMMIT");
             return;
@@ -223,6 +239,8 @@ void migrate(const Database &db, const QList<Migration> &migrations, int target,
             for (const auto &script : migration.scripts)
                 db.runScript(script.source, script.phase == "ddl");
             recordMigration(db, migration);
+            db.query("UPDATE _migration_last_run SET end_version = ? WHERE token = ?",
+                     {QByteArray::number(migration.sequence), runId});
             db.execute("COMMIT");
         } catch (const std::exception &error) {
             fail(QStringLiteral("Migration v%1 (%2) failed: %3. Database remains at v%4.")

@@ -47,7 +47,10 @@ struct Fixture
     {
         QProcess process;
         process.setWorkingDirectory(temp.path());
-        process.start(QCoreApplication::applicationFilePath(), QStringList{dbPath, migrations} + options);
+        QStringList arguments{dbPath};
+        if (!options.contains(QStringLiteral("--current")) && !options.contains(QStringLiteral("--history")))
+            arguments.append(migrations);
+        process.start(QCoreApplication::applicationFilePath(), arguments + options);
         if (!process.waitForStarted() || !process.waitForFinished(30000))
             fail(process.errorString());
         return {process.exitCode(), process.readAllStandardOutput(), process.readAllStandardError()};
@@ -107,6 +110,7 @@ private slots:
         QVERIFY(!result.out.contains("Applied v4"));
         QVERIFY(result.error.contains("Migration v4"));
         QVERIFY(result.error.contains("Database remains at v3."));
+        QCOMPARE(test.run({QStringLiteral("--history")}).out.trimmed(), QByteArray("v3  v3_material_properties"));
         const Database db(test.dbPath);
         const Database reference(expected.dbPath);
         QCOMPARE(db.query("SELECT name, sql FROM sqlite_schema ORDER BY name"),
@@ -121,6 +125,25 @@ private slots:
         QVERIFY2(retry.code == 0, retry.error.constData());
         QVERIFY(retry.out.contains("Applied v4"));
         QVERIFY(!retry.out.contains("Applied v3 ("));
+    }
+
+    void lastRunAndCurrentVersion()
+    {
+        Fixture test;
+        const QStringList history{QStringLiteral("--history")};
+        const QStringList current{QStringLiteral("--current")};
+        QCOMPARE(test.run(current).code, 1);
+        QCOMPARE(test.run(toVersion(QStringLiteral("7"))).code, 0);
+        QCOMPARE(test.run(current).out.trimmed(), QByteArray("Database at v7."));
+        QCOMPARE(test.run(toVersion(QStringLiteral("9"))).code, 0);
+        QCOMPARE(test.run(current).out.trimmed(), QByteArray("Database at v9."));
+        const auto result = test.run(history);
+        QCOMPARE(result.code, 0);
+        QCOMPARE(result.out.trimmed().replace("\r\n", "\n"),
+                 QByteArray("v8  v8_solver_catalog\nv9  v9_review_notes"));
+        QCOMPARE(test.run(toVersion(QStringLiteral("9"))).code, 0);
+        QVERIFY(test.run(history).out.isEmpty());
+        QCOMPARE(test.run({QStringLiteral("--history"), QStringLiteral("--current")}).code, 1);
     }
 
     void targetBoundaries()

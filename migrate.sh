@@ -13,6 +13,8 @@ usage() {
 Usage:
   bash migrate.sh update DATABASE [--local]
   bash migrate.sh to VERSION DATABASE
+  bash migrate.sh current DATABASE
+  bash migrate.sh history DATABASE
   bash migrate.sh last
 HELP
 }
@@ -27,6 +29,10 @@ case ${1:-} in
         [[ $# == 3 ]] || { usage >&2; exit 2; }
         database=$3
         options=(--to "$2")
+        ;;
+    current|history)
+        [[ $# == 2 ]] || { usage >&2; exit 2; }
+        database=$2
         ;;
     last)
         [[ $# == 1 ]] || { usage >&2; exit 2; }
@@ -53,6 +59,10 @@ fi
 if command -v cygpath >/dev/null 2>&1; then
     qt_root=${QT_ROOT:-/c/Qt}
     export PATH="$qt_root/6.11.2/mingw_64/bin:$qt_root/Tools/mingw1310_64/bin:$PATH"
+fi
+
+if [[ $1 == current || $1 == history ]]; then
+    exec "$binary" "--$1" -- "$database"
 fi
 
 log=$(mktemp "$state.XXXXXX")

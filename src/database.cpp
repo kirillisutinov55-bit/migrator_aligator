@@ -31,7 +31,8 @@ int authorize(void *context, int action, const char *first, const char *second,
 {
     const auto &script = *static_cast<ScriptAuthorization *>(context);
     const bool ddl = script.ddl;
-    if (isName(first, "_migration_history") || isName(second, "_migration_history"))
+    if (isName(first, "_migration_history") || isName(second, "_migration_history")
+        || isName(first, "_migration_last_run") || isName(second, "_migration_last_run"))
         return SQLITE_DENY;
     // SQLite passes the schema as the first argument for ALTER TABLE.
     if (action == SQLITE_ALTER_TABLE)

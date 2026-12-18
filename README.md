@@ -24,7 +24,9 @@ ctest --test-dir build --output-on-failure
 ```bash
 sqlite3 demo.db < baseline.sql
 bash migrate.sh to 10 demo.db
+bash migrate.sh current demo.db
 bash migrate.sh update demo.db --local
+bash migrate.sh history demo.db
 bash migrate.sh last
 ```
 
@@ -37,6 +39,8 @@ bash migrate.sh last
 | `bash migrate.sh update demo.db` | В клоне Git получает миграции из origin/main и обновляет до последней версии. В распакованном архиве использует локальный каталог. |
 | `bash migrate.sh update demo.db --local` | Применяет локальные миграции без сети. |
 | `bash migrate.sh to 9 demo.db` | Обновляет до v9 по локальным файлам. |
+| `bash migrate.sh current demo.db` | Показывает записанную версию конкретной базы. |
+| `bash migrate.sh history demo.db` | Показывает только успешно применённые миграции последнего обновления этой базы. |
 | `bash migrate.sh last` | Читает отчёт последнего запуска обновления через Bash из .last-migration. После успешного запуска без новых миграций вывод пуст. |
 
 Команда update в клоне выполняет git fetch и извлекает каталог migrations из полученного коммита во временную папку. При ошибке загрузки скрипт останавливается. База остаётся на компьютере. Для обновления самих исходников используйте `git pull --ff-only` на main и повторите сборку.
@@ -50,6 +54,17 @@ bash migrate.sh last
 ```
 
 Уберите `--to 10` для обновления до последней локальной версии. Справка доступна через `--help`. Сборка с тестами поддерживает `--self-test`.
+
+Для просмотра в Qt Creator используйте одну из следующих строк.
+
+```text
+"C:/QtProjects/migrator_aligator/demo.db" --current
+"C:/QtProjects/migrator_aligator/demo.db" --history
+```
+
+Команды просмотра открывают базу только для чтения и сохраняют отчёт Bash. Если таблица `_migration_history` отсутствует, сначала запустите обновление для определения версии. У старых баз без `_migration_last_run` вывод history пуст до первого обновления новой программой.
+
+При переходе v7 → v9 в history появятся v8 и v9. Если v9 откатилась, останется только v8. При повторном обновлении до уже достигнутой версии список станет пустым. Границы запуска хранятся внутри базы в `_migration_last_run`. Восстановленные по схеме записи к новым миграциям не относятся.
 
 ## Версии и откат
 
